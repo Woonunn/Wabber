@@ -1,0 +1,8 @@
+{
+  "model": {
+    "provider": "codex",
+    "name": "gpt-6-luna",
+    "validate_business": true,
+    "max_repairs": 3
+  }
+}

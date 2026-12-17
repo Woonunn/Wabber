@@ -24,8 +24,12 @@ class ModelClient(ABC):
         await self.client.close()
 
     async def decide(self,phase,iteration,messages):
+        customer = phase == 'USER'
         request={'model':self.config.get('name',self.default_model),'messages':messages,
                  'response_format':{'type':'json_object'},**self.model_parameters()}
+        if customer:
+            if self.tool_definitions is not None:raise ValueError('Customer simulation cannot use agent tools')
+            request.pop('response_format')
         if self.tool_definitions is not None:
             request.pop('response_format')
             definitions=json.loads(json.dumps(self.tool_definitions))
@@ -56,7 +60,11 @@ class ModelClient(ABC):
                         decision=parsed[0] if len(parsed)==1 else {'calls':parsed}
                 else:
                     if response.choices[0].finish_reason!='stop':raise ValueError('Incomplete model response')
-                    decision=json.loads(content)
+                    if customer:
+                        if not isinstance(content,str) or not content.strip():raise ValueError('Empty customer message')
+                        decision={'answer':{'message':content}}
+                    else:
+                        decision=json.loads(content)
                 if not isinstance(decision,dict):raise ValueError('Model decision must be a JSON object')
                 self.recorder.emit('llm',phase=phase,iteration=iteration,request=request,response=raw,decision=decision,
                     requested_model=request['model'],actual_model=response.model,response_id=response.id,
@@ -66,7 +74,8 @@ class ModelClient(ABC):
                 return decision
             except Exception as exc:
                 status=exc.status_code if isinstance(exc,APIStatusError) else None
-                retry=attempt<self.config.get('retries',2) and (status in (429,500,502,503,504) or status is None)
+                retry=(attempt<self.config.get('retries',2) and (status in (429,500,502,503,504) or status is None)
+                       and not (customer and isinstance(exc,ValueError)))
                 delay=(2**attempt)+self.random.random()*.1 if retry else None
                 self.recorder.emit('llm_error',phase=phase,iteration=iteration,attempt=attempt+1,status_code=status,
                     error_type=type(exc).__name__,error=str(exc).replace(self.client.api_key,'[redacted]')[:2000],duration_s=time.perf_counter()-attempt_start,

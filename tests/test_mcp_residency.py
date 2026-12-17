@@ -14,7 +14,7 @@ from unittest import mock
 from atsuite.runtime import InvocationRequest, MCPRuntimeAdapter
 from atsuite_sdk.abstract import UnifiedAgentTool
 from atsuite_sdk import state
-from phase0_environment import LocalToolEnvironment
+from tests.phase0_environment import LocalToolEnvironment
 
 
 class MCPSameProcessAccessTests(unittest.TestCase):
@@ -121,7 +121,12 @@ class MCPSeparateEnvironmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 with ThreadPoolExecutor(max_workers=16) as pool:
-                    servers = list(pool.map(lambda index: LocalToolEnvironment(Path(tmp)/str(index), "mcp", f"session-{index}"), range(16)))
+                    def start_server(index):
+                        return LocalToolEnvironment(
+                            Path(tmp) / str(index), "mcp", f"session-{index}", execution_timeout_s=30
+                        )
+
+                    servers = list(pool.map(start_server, range(16)))
                 for server in servers:
                     adapter = MCPRuntimeAdapter("test")
                     adapter.connect({"targets": {"datasci": server.url}})

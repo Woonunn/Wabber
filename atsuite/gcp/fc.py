@@ -83,21 +83,27 @@ class GCPFC(FunctionBase):
         env_vars = f"{base},PROVIDER=gcp,PROJECT={gcp_storage_bucket},GOOGLE_CLOUD_PROJECT={self.project_id}"
         # Cloud Run request timeout is currently capped at 3600 seconds.
         effective_timeout = _CLOUD_RUN_MAX_TIMEOUT_SECONDS
+        runtime_account = os.getenv("GCP_RUNTIME_SERVICE_ACCOUNT")
         deploy_cmd = [
             "gcloud", "run", "deploy", service_name,
             "--image", image_uri,
             "--region", self.region,
             "--platform", "managed",
-            "--allow-unauthenticated",
+            "--project", self.project_id,
             "--memory", f"{self.memory_size}Mi",
             "--cpu", str(self.cpu),
             "--concurrency", "50",
             "--timeout", str(effective_timeout),
             "--set-env-vars", env_vars,
         ]
-        # Keep one warm instance for both function and MCP services on GCP.
+        if runtime_account:
+            # New services are private by default. Avoid modifying the invoker IAM policy.
+            deploy_cmd.extend(["--service-account", runtime_account, "--quiet"])
+        else:
+            deploy_cmd.append("--allow-unauthenticated")
+        default_min = 0 if runtime_account else 1
         deploy_cmd.extend(
-            ["--min-instances", str(self.min_instances if self.min_instances is not None else 1)]
+            ["--min-instances", str(self.min_instances if self.min_instances is not None else default_min)]
         )
         # MCP services additionally require sticky sessions.
         if self.typ == "mcp":
@@ -113,6 +119,7 @@ class GCPFC(FunctionBase):
             [
                 "gcloud", "run", "services", "describe", service_name,
                 "--region", self.region,
+                "--project", self.project_id,
                 "--format", "value(status.url)",
             ],
             capture_output=True,

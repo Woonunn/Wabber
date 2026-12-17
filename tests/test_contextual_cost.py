@@ -294,7 +294,7 @@ class ContextualCostTests(unittest.TestCase):
         self,
     ):
         router = self.fixture("support")
-        router.exploration = Exploration({"epsilon": 0.35, "seed": 9, "optimism": 1})
+        router.exploration = Exploration({"epsilon": 0.35, "first_probe_payback": False, "seed": 9, "optimism": 1})
         descriptor = describe(
             prompt="Fresh random seed",
             tools=["new-tool-support"],
@@ -358,7 +358,7 @@ class ContextualCostTests(unittest.TestCase):
                 latency_weight=0,
                 enable_context_routing=True,
                 execution_bounds={name: bounds() for name in pools},
-                exploration={"epsilon": epsilon, "seed": 9},
+                exploration={"epsilon": epsilon, "first_probe_payback": False, "seed": 9},
             )
             decision = router.decide(
                 "new", descriptor=describe(), as_of_ns=10000, shadow=True
@@ -387,7 +387,7 @@ class ContextualCostTests(unittest.TestCase):
             latency_weight=0,
             enable_context_routing=True,
             execution_bounds={name: bounds() for name in pools},
-            exploration={"epsilon": 0.35, "seed": 9},
+            exploration={"epsilon": 0.35, "first_probe_payback": False, "seed": 9},
         )
         first = router.decide(
             "one", descriptor=describe(prompt="First request"), as_of_ns=10000
@@ -415,7 +415,7 @@ class ContextualCostTests(unittest.TestCase):
             workload, provider, pools, dict.fromkeys(pools, 4),
             default_pool="first", latency_weight=0, enable_context_routing=True,
             execution_bounds={name: bounds() for name in pools},
-            exploration={"epsilon": 0.35, "seed": 9},
+            exploration={"epsilon": 0.35, "first_probe_payback": False, "seed": 9},
         )
         small = describe(prompt="First input", files=[{"name": "small.bin", "bytes": 1}])
         large = describe(prompt="New input scale", files=[{"name": "large.bin", "bytes": 10**8}])

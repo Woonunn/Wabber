@@ -53,12 +53,8 @@ class AliPricingPolicy(BasePricingPolicy):
         if disk > 10240:
             disk_cu = ((disk - 10240) / 1024) * (min_instance_time_ms / 1000) * 0.05
             cu += disk_cu
-        if cu <= 200000000:
-            factor = 0.000088
-        elif cu >= 1000000000:
-            factor = 0.000072
-        else:
-            factor = 0.000080
+        # Monthly regional tiers cannot be inferred from a single request.
+        factor = 0.00011
         return {
             "request": count * 0.0075 * factor,
             "cpu": cpu * (active_time_ms / 1000) * factor,
@@ -90,7 +86,9 @@ class AliPricingPolicy(BasePricingPolicy):
                 )
                 if not math.isfinite(session_ms) or not math.isfinite(active_ms) or not 0 <= active_ms <= session_ms:
                     raise ValueError("Session pricing requires finite durations with 0 <= active_ms <= session_ms")
-            active_ms = max(0.0, active_ms)
+            active_ms = math.ceil(max(0.0, active_ms))
+            if session_ms is not None:
+                session_ms = max(active_ms, math.ceil(session_ms))
             allocated_ms = session_ms if session_ms is not None else active_ms
             # Idle sessions retain memory and disk, but do not incur vCPU charges.
             idle_ms = allocated_ms - active_ms
@@ -123,7 +121,7 @@ class AliPricingPolicy(BasePricingPolicy):
                 continue
             duration_s = max(0.0, _num(obs.ended_at) - _num(obs.started_at))
             calls = max(0, int(obs.operation_count or 0))
-            amount = 4.63e-8 * obs.size_gb * duration_s + 0.01 * (calls / 10000)
+            amount = (0.126 / (30 * 24 * 3600)) * obs.size_gb * duration_s + 0.01 * (calls / 10000)
             if amount > 0:
                 items.append(
                     CostLineItem(
@@ -152,9 +150,10 @@ class AWSLambdaPricingPolicy(BasePricingPolicy):
             # Provider Billed Duration already includes billable initialization.
             if f.get("billed_duration_ms") is None:
                 billed_ms += _num(f.get("init_duration_ms"))
+                billed_ms = math.ceil(max(0.0, billed_ms))
             memory_mb = max(128.0, _num(f.get("memory"), _num(f.get("memory_limit_mb"), 1024.0)))
             disk_mb = _num(f.get("disk"), 512.0)
-            request_cost = 0.0000002
+            request_cost = _num(f.get("request_count"), 1) * 0.0000002
             duration_cost = (memory_mb / 1024.0) * (billed_ms / 1000.0) * 0.0000166667
             storage_cost = 0.0
             if disk_mb > 512:
@@ -175,9 +174,16 @@ class AWSLambdaPricingPolicy(BasePricingPolicy):
             duration_s = max(0.0, _num(obs.ended_at) - _num(obs.started_at))
             seconds_per_month = 30 * 24 * 3600
             storage_cost = obs.size_gb * 0.023 * (duration_s / seconds_per_month)
-            put_get_count = max(0, int(obs.operation_count or 0)) * 2
-            reads = obs.metadata.get("read_operations", put_get_count)
-            writes = obs.metadata.get("write_operations", put_get_count)
+            put_get_count = max(0, int(obs.operation_count or 0))
+            reads = obs.metadata.get("read_operations")
+            writes = obs.metadata.get("write_operations")
+            if reads is None and writes is None:
+                # shortcut: unknown API mix uses equal read/write shares; record classes for exact pricing.
+                reads = writes = put_get_count / 2
+            elif reads is None:
+                reads = max(0, put_get_count - writes)
+            elif writes is None:
+                writes = max(0, put_get_count - reads)
             api_cost = writes * (0.005 / 1000) + reads * (0.0004 / 1000)
             amount = storage_cost + api_cost
             if amount > 0:

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
+from atsuite.gcp.auth import cloud_run_auth
 from atsuite.pipeline import RuntimeConfig
 from atsuite.utils import normalize_node_name
 from atsuite.faas.config import function_config_path, load_function_config
@@ -31,6 +32,7 @@ class FunctionClient:
 
         # Use a plain session: no client-side timeout and no automatic retries.
         self.session = requests.Session()
+        self.session.auth = cloud_run_auth(self.url)
 
     def invoke(self, tool_name: str, args: dict, request_id: Optional[str] = None, *, full_response=False, timeout=None, run_id=""):
         start = time.perf_counter()

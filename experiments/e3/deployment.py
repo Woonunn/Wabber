@@ -73,7 +73,7 @@ def prepare(travel: Path, review: Path, scientific: Path, capture: Path, benchma
         "pipeline": {},
     }
     paths = {}
-    for provider in ("aws_lambda", "aws_agentcore", "ali_fc", "ali_agentrun"):
+    for provider in ("aws_lambda", "aws_agentcore", "ali_fc", "ali_agentrun", "gcp_faas", "gcp_mcp"):
         name = "E3" + "".join(x.title() for x in provider.split("_"))
         resources = {
             "cpu": 2,

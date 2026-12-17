@@ -139,6 +139,8 @@ def validate_request(capture: dict, output: Path, mode: str) -> dict:
         write_json(output / "trace.json", trace)
         write_json(output / "profile.json", profile)
         assert not unexpected_errors, f"Original business paths were not reproduced: {unexpected_errors}; {failed[:2]}"
+        if capture["workload"] == "ScientificComputation":
+            assert not mismatches, f"Scientific results differ from the original Capture: {mismatches}"
         result = {**census, "runtime": mode, "stateful": bool(observations),
                   "state_bytes": profile["metrics"]["state_bytes"], "state_accesses": observations,
                   "state_reads": profile["metrics"]["state_reads"], "state_writes": profile["metrics"]["state_writes"],
@@ -165,7 +167,7 @@ def worker(capture: dict, output: Path, mode: str) -> None:
                           WABBER_DATA_ROOT=str(ROOT / "benchmarks/DataSciBench/data"),
                           ATSUITE_REVIEW_PROJECTS=str(ROOT / "results/e3-stateful/review"),
                           ATSUITE_DATA_PATH=str(ROOT / "results/e3-stateful/review/requests"),
-                          ATSUITE_SCIENTIFIC_PROBLEMS=str(Path(capture["task_manifest"]).parent))
+                          ATSUITE_SCIENTIFIC_PROBLEMS=str(ROOT / "results/e3-independent/runtime-inputs/scientific"))
         validate_request(capture, output, mode)
 
 
@@ -222,7 +224,8 @@ def main() -> None:
         return json.loads((output / "result.json").read_text())
 
     results = []
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    # Three concurrent large tensor snapshots can exhaust this host's memory.
+    with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(execute, c) for c in selected]
         for future in as_completed(futures):
             row = future.result()

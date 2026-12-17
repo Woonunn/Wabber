@@ -103,7 +103,7 @@ def describe(
         "file_count": len(files),
         "input_bytes": sum(f["bytes"] for f in files if number(f.get("bytes"))),
         "unknown_file_sizes": sum(not number(f.get("bytes")) for f in files),
-        "file_types": sorted({PurePath(f["name"]).suffix.lower() for f in files}),
+        "file_types": sorted({PurePath(f["name"]).suffix.lower() for f in files if PurePath(f["name"]).suffix}),
         "tools": sorted(names),
         "hints": {**file_hints, **dict(hints or {})},
     }
@@ -195,7 +195,7 @@ def validate_descriptor(value: dict) -> None:
         "file_count": len(files),
         "input_bytes": sum(f["bytes"] for f in files if number(f.get("bytes"))),
         "unknown_file_sizes": sum(not number(f.get("bytes")) for f in files),
-        "file_types": sorted({PurePath(f["name"]).suffix.lower() for f in files}),
+        "file_types": sorted({PurePath(f["name"]).suffix.lower() for f in files if PurePath(f["name"]).suffix}),
     }
     if any(value[k] != v for k, v in expected.items()):
         raise ValueError("Context summary differs from raw arrival inputs")
@@ -270,3 +270,31 @@ def family_key(value: dict | None) -> str:
     if value is not None:
         validate_descriptor(value)
     return context_key(value)
+
+
+def arrival_family(descriptor: dict | None) -> str | None:
+    """Use deployment identity, model, and input scale declared before dispatch."""
+
+    implementation = compatibility_key(descriptor)
+    if implementation is None:
+        return None
+
+    def bucket(value):
+        return int(math.log2(max(1, value)))
+
+    return fingerprint(
+        {
+            "implementation": implementation,
+            "model": model_settings(descriptor["model"]),
+            "control": descriptor["control"],
+            "unknown_sizes": descriptor["unknown_file_sizes"],
+            "scale": {
+                k: bucket(v)
+                for k, v in {
+                    "files": descriptor["file_count"],
+                    "bytes": descriptor["input_bytes"],
+                    **descriptor["hints"],
+                }.items()
+            },
+        }
+    )

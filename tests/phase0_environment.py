@@ -15,7 +15,7 @@ MODULE = "benchmarks.DataSciBench.nodes.DataSci.implementation"
 
 
 class LocalToolEnvironment:
-    def __init__(self, root, family, uid):
+    def __init__(self, root, family, uid, *, execution_timeout_s=2):
         self.root, self.family, self.uid = Path(root), family, uid
         self.root.mkdir(parents=True, exist_ok=True)
         with socket.socket() as listener:
@@ -26,7 +26,7 @@ class LocalToolEnvironment:
         env = dict(os.environ, PROVIDER="", ATSUITE_RUNTIME=family,
                    ATSUITE_SESSION_ROOT=str(self.root / "state"), ATSUITE_NODE_MODULE=MODULE,
                    ATSUITE_MCP_PORT=str(port), FC_SERVER_PORT=str(port), ATSUITE_MCP_STATELESS="true",
-                   ATSUITE_DATASCI_TIMEOUT="2", PYTHONPATH=str(ROOT), NO_COLOR="1")
+                   ATSUITE_DATASCI_TIMEOUT=str(execution_timeout_s), PYTHONPATH=str(ROOT), NO_COLOR="1")
         command = ([sys.executable, "-m", "atsuite_sdk.function"] if family == "function"
                    else [sys.executable, str(Path(__file__).resolve())])
         self.process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT)

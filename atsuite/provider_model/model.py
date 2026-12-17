@@ -19,7 +19,7 @@ from atsuite.provider_model.observation import (
     validate_pool,
 )
 from atsuite.tracing.storage import read_text, write_json
-from atsuite.workload.descriptor import compatibility_key, compatible, resource_distance
+from atsuite.workload.descriptor import arrival_family, compatibility_key, compatible, resource_distance
 from atsuite.workload.model import distribution
 from atsuite.workload.profile import number
 
@@ -172,6 +172,7 @@ class ProviderModel:
         row = copy.deepcopy(observation)
         if not row["profile"].get("reference_id"):
             row["profile"]["execution_pool"] = execution_context(row["pool"])
+        row["_arrival_family"] = arrival_family(row["profile"].get("descriptor"))
         row["_features"] = features(row["profile"], row["pool"], row["load_rps"])
         key = (
             row["pool"]["provider"],
@@ -187,6 +188,7 @@ class ProviderModel:
                     "prompt_id",
                     "logical_id",
                     "capacity_transition",
+                    "routing_revision",
                 ):
                     if field in history[-1]:
                         value = history[-1][field]

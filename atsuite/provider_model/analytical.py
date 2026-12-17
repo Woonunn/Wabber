@@ -153,6 +153,15 @@ def price_profile(
     same_environment = profile.get("execution_pool") == execution_context(pool)
     if measured and not same_environment:
         raise ValueError("Measured pricing requires the actual execution environment")
+    if same_environment and "billable_usage" in profile:
+        priced = price_usage(profile["billable_usage"], card)
+        return {
+            **priced,
+            "latency_s": m.get("agent_elapsed_s"),
+            "session_s": m.get("agent_elapsed_s"),
+            "calibrated": True,
+            "timing_basis": "measured" if measured else "target_native",
+        }
     native = same_environment and not profile.get("reference_id")
     observed = measured or native
     shared_basis = bool(
@@ -337,6 +346,42 @@ def price_profile(
             "invocations": calls,
         },
         "missing": sorted(set(missing)),
+    }
+
+
+def price_usage(usage: dict, card: dict) -> dict:
+    """Price explicit billable units, including protocol calls and measured GB-seconds.
+
+    Inputs can be observed or predicted; the caller must retain that provenance.
+    No resource allocation or monthly account usage is inferred here.
+    """
+    units = {
+        "cpu_s": "cpu_s", "memory_gb_s": "memory_gb_s", "disk_gb_s": "disk_gb_s",
+        "invocations": "invocation", "read": "read", "write": "write",
+        "storage_gb_s": "storage_gb_s", "transfer_gb": "transfer_gb",
+    }
+    rates = card["rates"]
+    if any(not number(rates.get(rate)) for rate in units.values()):
+        raise ValueError("Billable usage requires finite nonnegative rates")
+    if any(key in usage and not number(usage[key]) for key in units):
+        raise ValueError("Billable units must be finite and nonnegative")
+    missing = [key for key, rate in units.items() if rates[rate] and key not in usage]
+    amounts = {key: usage.get(key, 0) * rates[rate] for key, rate in units.items()}
+    details = {key: amounts[unit] for key, unit in (
+        ("cpu", "cpu_s"), ("memory", "memory_gb_s"),
+        ("disk", "disk_gb_s"), ("request", "invocations"),
+    )}
+    if card.get("compute_in_pool_floor"):
+        details.update(cpu=0.0, memory=0.0, disk=0.0)
+    components = {
+        "execution": sum(details.values()), "retention": 0.0,
+        "storage": sum(amounts[key] for key in ("read", "write", "storage_gb_s", "transfer_gb")),
+        "scaling": 0.0,
+    }
+    return {
+        "total": sum(components.values()), "components": components,
+        "execution_details": details, "usage": dict(usage), "missing": missing,
+        "execution_complete": not set(missing) & {"cpu_s", "memory_gb_s", "disk_gb_s", "invocations"},
     }
 
 

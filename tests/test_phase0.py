@@ -21,7 +21,7 @@ from atsuite_sdk.abstract import UnifiedAgentTool
 from atsuite_sdk.events import EventLog
 from atsuite_sdk import state
 from atsuite_sdk.response import mcp_response
-from phase0_environment import LocalToolEnvironment
+from tests.phase0_environment import LocalToolEnvironment
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = "benchmarks.DataSciBench.nodes.DataSci.implementation"
@@ -272,6 +272,7 @@ class FailureEvidenceTests(unittest.TestCase):
             mapping = root/"mapping.json"
             mapping.write_text(json.dumps({"targets": {"server": "http://example.test"}}))
             previous = Path.cwd()
+            previous_stdout = sys.stdout
             try:
                 os.chdir(tmp)
                 with mock.patch.object(invoker, "create_runtime_adapter", side_effect=lambda *_: Runtime()), mock.patch.object(invoker, "cleaner", return_value=0):
@@ -290,7 +291,7 @@ class FailureEvidenceTests(unittest.TestCase):
                 self.assertIn("traceback", failed)
                 events = [json.loads(line) for line in Path(failed["event_log_path"]).read_text().splitlines()]
                 self.assertTrue(any(event.get("status") == "timeout" and event.get("event") == "tool_response" for event in events))
-                self.assertIs(sys.stdout, sys.__stdout__)
+                self.assertIs(sys.stdout, previous_stdout)
             finally:
                 os.chdir(previous)
                 resolve_benchmark.cache_clear()

@@ -1,5 +1,9 @@
 # E3：跨 Workload 请求路由
 
+最终成本与路由正确率的论文三线表、LaTeX 导出及多平台扩展见 [ROUTING_TABLE.md](ROUTING_TABLE.md)。
+
+已录制 Codex trace 的本地路由、可选模型与固定 provider baseline 比较见 [LOCAL_ROUTING.md](LOCAL_ROUTING.md)。
+
 新的 24 条保留 Capture + 189 条新增独立请求、空模型启动和费用平衡检查见 [INDEPENDENT.md](INDEPENDENT.md)。
 
 最新两组真实测试的性能、计价、路由分布和问题分析见 [TWO_ARM.md](TWO_ARM.md)。
@@ -36,3 +40,13 @@
 输入选取、官方 Travel 检查、真实 Review 项目与 Capture 谱系见 [TEN_MINUTE.md](TEN_MINUTE.md)。历史四平台测试保留于 [REAL_TEST.md](REAL_TEST.md)，旧 Pilot 保留于 [PROFILING.md](PROFILING.md)。新的双组协议只更新客户端/计价源码封存，原始 213 条逻辑请求与 Capture 字节不变。
 
 正常路由中的经验/置信度不足仅作为诊断和探索信息，不排除仍具备可比较费用预测的廉价候选；容量、工具能力和执行截止时间仍是准入条件。超过历史负载范围本身不构成切换到更贵 Provider 的理由。原双组实验中 11 个错误决策已完成离线回归，见 TWO_ARM.md；没有将该回归描述为新云端收益。
+
+## 测试集扩展
+
+[任务族扩展与首轮实测](WORKLOAD_EXPANSION.md) 包含中型矩阵、三种派生文件任务、AgentBench 数据库和 BabyAI 导航的独立输入、校验方式与 D–S 散点图。
+
+## 已停止的实验方向
+
+**2026-11-25 · 跨平台事后估价：行不通，停止开发。** 用一次已完成运行的价格和执行日志去估算同一请求在另一平台的费用，在整类任务留出验证中未能稳定达到逐请求误差 10% 以内的目标。分开计算 LLM 等待费用、加入 CPU 和内存观测后，收益仍随平台和任务类型变化。四平台实测费用继续用于路由策略的回放比较。
+
+清理时，11 月 11 日混合回放的三份源码快照也移除了 `executed-source/atsuite/provider_model/counterfactual.py`。原校验清单保留了该文件的历史哈希；复核历史产物时会看到这一项缺失。

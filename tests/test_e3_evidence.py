@@ -119,9 +119,9 @@ class EvidenceTests(unittest.TestCase):
             priced = price_request(row, config, sessions)
             self.assertIsNotNone(priced["total"])
             costs = {line["category"]: line["amount"] for line in priced["lines"]}
-            self.assertAlmostEqual(costs["cpu"], 2 * 0.025 * 0.000088)
-            self.assertAlmostEqual(costs["request"], 2 * 0.0075 * 0.000088)
-            self.assertAlmostEqual(costs["memory"], 3 * 300 * 0.15 * 0.000088)
+            self.assertAlmostEqual(costs["cpu"], 2 * 0.025 * 0.00011)
+            self.assertAlmostEqual(costs["request"], 2 * 0.0075 * 0.00011)
+            self.assertAlmostEqual(costs["memory"], 3 * 300 * 0.15 * 0.00011)
             self.assertNotIn("disk", costs)
             sessions["session"]["sessionStatus"] = "Deleted"
             self.assertEqual(price_request(row, config, sessions)["total"], priced["total"])

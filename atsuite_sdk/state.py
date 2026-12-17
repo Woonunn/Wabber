@@ -394,7 +394,8 @@ class StateRuntime:
         sync_start_ns = time.perf_counter_ns()
         try:
             snap = self._get_snapshot(uid)
-            self._restore_files(uid, snap.get("files") or {})
+            self._restore_files(uid, snap.get("files") or {}, snap.get("directories") or [],
+                                snap.get("file_metadata") or {})
             all_vars = snap.get("vars") or {}
             for module, named in self._registry.items():
                 module_vars = all_vars.get(module) or {}
@@ -418,7 +419,16 @@ class StateRuntime:
                          for name, obj in named.items()}
                 for module, named in self._registry.items()
             }
-            self._set_snapshot(uid, {"version": 1, "vars": variables, "files": self._capture_files(uid)})
+            base = self.session_dir(uid)
+            directories = sorted(path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_dir())
+            file_metadata = {}
+            for path in base.rglob("*"):
+                if path.is_file():
+                    info = path.stat()
+                    file_metadata[path.relative_to(base).as_posix()] = {
+                        "mode": info.st_mode & 0o777, "mtime_ns": info.st_mtime_ns}
+            self._set_snapshot(uid, {"version": 1, "vars": variables, "files": self._capture_files(uid),
+                                     "directories": directories, "file_metadata": file_metadata})
         finally:
             self._record_sync_timing("save_ms", sync_start_ns)
 
@@ -483,7 +493,8 @@ class StateRuntime:
                         values = next((entry[name] for entry in all_vars.values() if name in entry), None)
                     if values is not None:
                         self._apply_object_state(obj, values)
-            self._restore_files(uid, snapshot.get("files") or {})
+            self._restore_files(uid, snapshot.get("files") or {}, snapshot.get("directories") or [],
+                                snapshot.get("file_metadata") or {})
             self._mcp_started = True
 
     def _capture_files(self, uid: Optional[str]) -> Dict[str, str]:
@@ -500,16 +511,26 @@ class StateRuntime:
             files[rel] = base64.b64encode(path.read_bytes()).decode("ascii")
         return files
 
-    def _restore_files(self, uid: Optional[str], files: Dict[str, str]) -> None:
+    def _restore_files(self, uid: Optional[str], files: Dict[str, str], directories: list[str] = (),
+                       file_metadata: Optional[Dict[str, Any]] = None) -> None:
         base = self.session_dir(uid)
         if base.exists():
             shutil.rmtree(base)
         base.mkdir(parents=True, exist_ok=True)
 
+        for rel in directories:
+            self.session_path(rel, uid=uid).mkdir(parents=True, exist_ok=True)
         for rel, encoded in files.items():
             path = self.session_path(rel, uid=uid)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(base64.b64decode(encoded.encode("ascii")))
+            if file_metadata and rel in file_metadata:
+                info = file_metadata[rel]
+                mode, modified = info["mode"], info["mtime_ns"]
+                if type(mode) is not int or not 0 <= mode <= 0o777 or type(modified) is not int:
+                    raise ValueError("Invalid file snapshot metadata")
+                path.chmod(mode)
+                os.utime(path, ns=(path.stat().st_atime_ns, modified))
 
     def _extract_object_state(self, obj: object) -> Dict[str, Any]:
         data: Dict[str, Any] = {}

@@ -5,7 +5,7 @@
       "https://aws.amazon.com/lambda/pricing/",
       "https://aws.amazon.com/s3/pricing/"
     ],
-    "date": "2026-10-30",
+    "date": "2026-11-11",
     "region": "us-east-1",
     "scope": "total_infrastructure",
     "cpu_basis": "allocated",
@@ -43,7 +43,7 @@
       "https://aws.amazon.com/bedrock/agentcore/pricing/",
       "https://aws.amazon.com/s3/pricing/"
     ],
-    "date": "2026-10-30",
+    "date": "2026-11-11",
     "region": "us-east-1",
     "scope": "total_infrastructure",
     "cpu_basis": "active",
@@ -78,10 +78,10 @@
   "ali_fc": {
     "currency": "CNY",
     "source": [
-      "https://www.alibabacloud.com/help/tc/functioncompute/billing-overview-of-fc",
-      "atsuite/analysis/pricing.py: frozen CNY first-tier FC/OSS rates; not account discount or invoice"
+      "https://help.aliyun.com/zh/functioncompute/pay-as-you-go-billing-methods",
+      "docs/billing.zh.md"
     ],
-    "date": "2026-10-30",
+    "date": "2026-11-11",
     "region": "us-east-1",
     "scope": "total_infrastructure",
     "cpu_basis": "allocated",
@@ -90,17 +90,17 @@
     "quantum_s": 0.001,
     "session_tail_s": 0,
     "storage_tail_s": 0,
-    "free_disk_gb": 0.5,
+    "free_disk_gb": 10,
     "transfer_fraction": 0,
     "rates": {
-      "cpu_s": 8.8e-05,
-      "memory_gb_s": 1.3199999999999999e-05,
-      "invocation": 6.599999999999999e-07,
+      "cpu_s": 0.00011,
+      "memory_gb_s": 1.65e-05,
+      "invocation": 8.25e-07,
       "read": 1e-06,
       "write": 1e-06,
-      "storage_gb_s": 4.63e-08,
+      "storage_gb_s": 4.861111111111111e-08,
       "transfer_gb": 0.0,
-      "disk_gb_s": 4.4e-06,
+      "disk_gb_s": 5.5e-06,
       "pool_per_s": 0.0,
       "shared_per_s": 0.0,
       "scale_event": 0.0
@@ -116,10 +116,10 @@
   "ali_agentrun": {
     "currency": "CNY",
     "source": [
-      "https://www.alibabacloud.com/help/tc/functioncompute/billing-overview-of-fc",
-      "atsuite/analysis/pricing.py: frozen CNY first-tier FC/OSS rates; not account discount or invoice"
+      "https://help.aliyun.com/zh/functioncompute/pay-as-you-go-billing-methods",
+      "docs/billing.zh.md"
     ],
-    "date": "2026-10-30",
+    "date": "2026-11-11",
     "region": "us-east-1",
     "scope": "total_infrastructure",
     "cpu_basis": "allocated",
@@ -128,17 +128,17 @@
     "quantum_s": 0.001,
     "session_tail_s": 60,
     "storage_tail_s": 0,
-    "free_disk_gb": 0.5,
+    "free_disk_gb": 10,
     "transfer_fraction": 0,
     "rates": {
-      "cpu_s": 8.8e-05,
-      "memory_gb_s": 1.3199999999999999e-05,
-      "invocation": 6.599999999999999e-07,
+      "cpu_s": 0.00011,
+      "memory_gb_s": 1.65e-05,
+      "invocation": 8.25e-07,
       "read": 1e-06,
       "write": 1e-06,
-      "storage_gb_s": 4.63e-08,
+      "storage_gb_s": 4.861111111111111e-08,
       "transfer_gb": 0.0,
-      "disk_gb_s": 4.4e-06,
+      "disk_gb_s": 5.5e-06,
       "pool_per_s": 0.0,
       "shared_per_s": 0.0,
       "scale_event": 0.0

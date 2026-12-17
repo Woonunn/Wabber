@@ -148,7 +148,8 @@ def permute_arrivals(plan: dict, seed: int) -> dict:
 
 
 def replay(plan: dict, descriptors: dict, outcomes: dict, router, trace_loader, output: Path,
-           *, feedback_mode: str = "measured") -> list[dict]:
+           *, feedback_mode: str = "measured", providers: tuple = PROVIDERS,
+           eligible_pools: dict | None = None, fallback_pools: dict | None = None) -> list[dict]:
     """Process virtual arrivals before tied completions; reveal only selected feedback."""
     if feedback_mode not in {"measured", "rounds"}:
         raise ValueError("Unknown feedback protocol")
@@ -164,10 +165,15 @@ def replay(plan: dict, descriptors: dict, outcomes: dict, router, trace_loader, 
                 heapq.heappush(events, (round_ready_ns, event, index, item))
                 continue
             rid = item["arrival_id"]
+            controls = {}
+            if eligible_pools is not None:
+                controls["allowed_pools"] = set(eligible_pools[rid])
+            if fallback_pools is not None:
+                controls["fallback_pool"] = fallback_pools[rid]
             decision = router.decide(rid, None, len(plan["requests"]) / (plan["duration_ms"] / 1000),
-                                     as_of_ns=stamp, arrival_ns=stamp, descriptor=descriptors[rid])
+                                     as_of_ns=stamp, arrival_ns=stamp, descriptor=descriptors[rid], **controls)
             selected = decision["selected"]
-            if selected not in PROVIDERS:
+            if selected not in providers:
                 raise RuntimeError("No admissible pool; local replay stopped without inventing zero cost")
             chosen = outcomes[(rid, selected)]
             overhead = decision["prediction_overhead"]
@@ -198,6 +204,7 @@ def replay(plan: dict, descriptors: dict, outcomes: dict, router, trace_loader, 
                    "low_confidence": decision["workload"]["low_confidence"],
                    "missing_context": json.dumps(decision["workload"]["missing_context"]),
                    "selected_trace": chosen["directory"], "price_evidence": chosen.get("cost_evidence", "test")}
+            row.update({key: item[key] for key in ("pass_index", "request_in_pass") if key in item})
             rows.append(row)
             compact = {"request_index": index, "request_id": rid, "decision_ns": stamp, "selected": selected,
                        "reason": decision["reason"], "exploration": decision["exploration"],
@@ -233,16 +240,18 @@ def replay(plan: dict, descriptors: dict, outcomes: dict, router, trace_loader, 
             else:
                 trace.update(source="matched_native_lookup", feedback_clock="local_lookup_availability; source span clocks preserved")
             observation = router.complete(row["arrival_id"], trace, available_ns=stamp,
-                                          actual_cost=float(chosen["cost"]), cost_basis="attributable_execution_cost")
+                                          actual_cost=float(chosen.get("native_cost", chosen["cost"])),
+                                          cost_basis="attributable_execution_cost")
             observation = copy.deepcopy(observation)
             if feedback_mode == "rounds":
                 observation["measurements"]["latency_s"] = chosen["latency_s"]
                 observation["measurement_basis"] = "matched_fixed_arm_measurement, not lookup duration"
             components = {}
-            for line in chosen.get("cost_components", []):
+            for line in chosen.get("native_cost_components", chosen.get("cost_components", [])):
                 components[line["category"]] = components.get(line["category"], 0) + float(line["amount"])
-            observation["cost"] = {"basis": "estimated", "currency": "CNY", "scope": "matched_native_usage",
-                                   "complete": True, "components": components or {"request": float(chosen["cost"])},
+            observation["cost"] = {"basis": "estimated", "currency": chosen.get("native_currency", "CNY"),
+                                   "scope": "matched_native_usage", "complete": True,
+                                   "components": components or {"request": float(chosen.get("native_cost", chosen["cost"]))},
                                    "evidence": [chosen.get("cost_evidence", "test")]}
             observation["available_ns"] = stamp + 1
             router.provider.update(observation)

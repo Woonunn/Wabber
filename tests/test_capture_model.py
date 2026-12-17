@@ -1,5 +1,6 @@
 """An unsuccessful task is still a complete recording of that execution."""
 
+import asyncio
 import json
 import tempfile
 import unittest
@@ -12,6 +13,54 @@ from experiments.exp1.capture.capture_agent_traces import run
 
 
 class CaptureOutcomeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_validation_does_not_wait_on_slots_held_by_scientific_requests(self):
+        from benchmarks.TravelPlanner.langgraph_agent import graph as travel
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'local-capture').mkdir()
+            (root / 'local-capture/tool_service.py').write_text('# fixture')
+            (root / 'plan.json').write_text('{}')
+            output = root / 'output'
+            output.mkdir()
+            tasks = [{'id': name, 'task_id': name, 'workload': workload, 'manifest': 'task.json'}
+                     for name, workload in [('science', 'ScientificComputation'),
+                                            ('science_waiter', 'ScientificComputation'), ('travel', 'TravelPlanner')]]
+            old = {t['id']: {'trace': None, 'actual_agent_config': {'model': {'seed': 0}}} for t in tasks}
+            science_started, travel_finished = asyncio.Event(), asyncio.Event()
+            network = None
+
+            async def docker(*args, **kwargs):
+                nonlocal network
+                if args[:3] == ('docker', 'network', 'create'):
+                    network = args[4]
+                if args[:2] == ('docker', 'inspect'):
+                    return json.dumps([{'NetworkSettings': {'Networks': {network: {'IPAddress': '127.0.0.1'}}}}])
+                return ''
+
+            async def capture(task_id, *args, **kwargs):
+                if task_id.startswith('science'):
+                    science_started.set()
+                    await travel_finished.wait()
+                else:
+                    await science_started.wait()
+                    await travel.validate({}, {}, None)
+                    travel_finished.set()
+
+            with (patch('experiments.e3.capture_model.command', docker),
+                  patch('experiments.e3.capture_model.ready', AsyncMock()),
+                  patch.object(travel, 'validate', AsyncMock(return_value={'ok': True})),
+                  patch('experiments.e3.codex_validated_capture.run', capture),
+                  patch('experiments.e3.codex_validated_capture.outcome', return_value={
+                      'capture_status': 'complete', 'task_status': 'complete', 'business_success': True})):
+                result = await asyncio.wait_for(_capture({'tasks': tasks, 'requests': []}, old, root, output,
+                    {'provider': 'codex', 'validate_business': True}, 2, heavy_concurrency=1), timeout=2)
+            self.assertEqual(result['summary']['recorded'], 3)
+
+    async def test_heavy_concurrency_cannot_exceed_the_total(self):
+        for count in (0, 3):
+            with self.assertRaisesRegex(ValueError, "Heavy concurrency"):
+                await _capture({}, {}, Path("."), Path("."), None, 2, heavy_concurrency=count)
+
     async def test_stop_marker_prevents_new_tool_or_model_requests(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

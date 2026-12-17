@@ -71,6 +71,7 @@ class CPUObservationTests(unittest.TestCase):
 
         runtime = Mock()
         runtime.execution.side_effect = lambda *args: nullcontext()
+        runtime.observe_logical_state.side_effect = lambda *args: nullcontext()
         with patch("atsuite_sdk.state.get_state_runtime", return_value=runtime):
             wrapped = UnifiedAgentTool(tool)
             with patch("atsuite_sdk.resources.time.thread_time", side_effect=[1, 1.25, 10, 10.5]):

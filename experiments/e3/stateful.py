@@ -10,8 +10,15 @@ import numpy as np
 from experiments.e3.prepare import definitions
 
 
-def prepare_scientific(output: Path, sizes: list[int]) -> dict:
+def prepare_scientific(output: Path, sizes: list[int], *, seeds=(1103, 1104)) -> dict:
     """Create dense full-rank inverse problems with reusable spectral factors and response batches."""
+    seeds = tuple(seeds)
+    if (
+        not seeds
+        or any(type(seed) is not int or seed < 0 for seed in seeds)
+        or len(set(seeds)) != len(seeds)
+    ):
+        raise ValueError("Declare unique nonnegative integer seeds")
     if (
         not sizes
         or len(sizes) != len(set(sizes))
@@ -39,7 +46,7 @@ def prepare_scientific(output: Path, sizes: list[int]) -> dict:
     access = {d["name"]: registry.functions[d["name"]].access for d in tools}
     tasks, assets = [], []
     for size in sizes:
-        for seed in (1103, 1104):
+        for seed in seeds:
             rng = np.random.default_rng(seed)
             matrix = rng.normal(size=(size, size)) / np.sqrt(size) + 2 * np.eye(size)
             rhs = rng.normal(size=(size, 16))
@@ -74,7 +81,7 @@ def prepare_scientific(output: Path, sizes: list[int]) -> dict:
                         }
                     },
                     "tool_definitions": tools,
-                "tool_access": access,
+                    "tool_access": access,
                     "verification": {
                         "input_npz": str(path.resolve()),
                         "basis": "independent LU solve and original-system residual; no SVD recomputation",

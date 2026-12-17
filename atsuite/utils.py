@@ -40,8 +40,14 @@ def _coerce_trace_value(v: Any) -> Any:
 
 
 def parse_arguments(input, uid: str) -> dict:
+    """Preserve explicitly typed JSON exports; retain legacy string coercion."""
     if not input:
         return {"uid": uid}
+
+    if isinstance(input, dict) and "__atsuite_json_args__" in input:
+        if set(input) != {"__atsuite_json_args__"} or not isinstance(input["__atsuite_json_args__"], dict):
+            raise ValueError("Invalid typed trace arguments")
+        return {**input["__atsuite_json_args__"], "uid": uid}
 
     out: Dict[str, Any] = {}
     for k, v in input.items():

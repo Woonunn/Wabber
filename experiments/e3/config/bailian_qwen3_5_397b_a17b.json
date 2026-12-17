@@ -1,0 +1,16 @@
+{
+  "model": {
+    "provider": "openai_compatible",
+    "name": "qwen3.5-397b-a17b",
+    "base_url": "https://ws-xm318fggidnkzg0j.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "api_key_env": "DASHSCOPE_API_KEY",
+    "seed": 17,
+    "temperature": 0,
+    "top_p": 1,
+    "max_tokens": 8192,
+    "retries": 0,
+    "extra_body": {
+      "enable_thinking": true
+    }
+  }
+}

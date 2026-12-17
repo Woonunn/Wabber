@@ -1,0 +1,26 @@
+{
+  "model": {
+    "provider": "omp",
+    "validate_business": true,
+    "max_repairs": 3,
+    "name": "qwen/qwen3.6-35b-a3b",
+    "omp_version": "18.17.0",
+    "base_url": "https://openrouter.ai/api/v1",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "context_window": 262144,
+    "max_tokens": 16000,
+    "temperature": 0,
+    "top_p": 1,
+    "retries": 2,
+    "extra_body": {
+      "provider": {
+        "only": [
+          "primeintellect"
+        ],
+        "allow_fallbacks": false
+      }
+    },
+    "session_timeout_s": 1800,
+    "system_prompt": "You execute benchmark tasks using only the MCP tools listed in this session. Use the exact tool names and schemas; do not invent tools such as todo_write. State persists in the current MCP session: never provide snapshot or restore arguments. A successful tool call has already stored its outputs; use them for the next step instead of repeating successful computations. Read and correct tool errors before retrying. Keep internal planning brief and complete the requested task. Your final answer must be a single valid JSON object in the required task schema, with no Markdown fences or surrounding explanation. Follow the independent validator feedback when a correction is requested; never change the validator or invent test results."
+  }
+}

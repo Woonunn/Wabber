@@ -12,6 +12,7 @@ import time
 
 from atsuite.utils import normalize_node_name
 from atsuite.mcp.config import load_mcp_config, mcp_config_path
+from atsuite.gcp.auth import cloud_run_auth
 from atsuite.pipeline import RuntimeConfig
 import logging
 from atsuite_sdk.response import mcp_response
@@ -66,6 +67,7 @@ class MCPClient:
         self.protocol_version = None
         self._init_lock = threading.Lock()
         self._http_client = httpx.Client(
+            auth=cloud_run_auth(self.url),
             limits=httpx.Limits(max_connections=500, max_keepalive_connections=500),
             timeout=httpx.Timeout(_MCP_CLIENT_TIMEOUT_SECONDS),
         )

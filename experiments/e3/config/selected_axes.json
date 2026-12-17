@@ -1,0 +1,115 @@
+{
+  "status": "design_only_not_an_executable_batch",
+  "execution_enabled": false,
+  "selection_basis": "User explicitly selected Codex, DeepSeek harness, OMP; supersedes the previous native LangGraph/OpenAI Agents SDK/OMP candidate axis.",
+  "harnesses": [
+    "codex",
+    "deepseek_harness",
+    "omp"
+  ],
+  "harness_entries": {
+    "codex": {
+      "display_name": "Codex",
+      "existing_capture_entry": "experiments.e3.codex_capture.run",
+      "new_workload_integration": "pending"
+    },
+    "deepseek_harness": {
+      "display_name": "DeepSeek harness",
+      "existing_capture_entry_reference": "experiments.exp1.capture.capture_agent_traces.run",
+      "mapping_note": "Provisionally refers to the project original DeepSeek-based agent orchestration. This is a harness label independent of the selected model and API provider. Confirm the exact implementation before execution.",
+      "new_workload_integration": "pending"
+    },
+    "omp": {
+      "display_name": "OMP",
+      "existing_capture_entry": "experiments.e3.omp_capture.run",
+      "new_workload_integration": "pending"
+    }
+  },
+  "models": [
+    {
+      "id": "small-oss-groq",
+      "model": "openai/gpt-oss-20b",
+      "total_B": 21,
+      "active_B": 3.6,
+      "api_provider": {
+        "only": [
+          "groq"
+        ],
+        "allow_fallbacks": false
+      },
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_tokens": 8192,
+      "cross_harness_compatibility": "not_verified"
+    },
+    {
+      "id": "medium-qwen-parasail",
+      "model": "qwen/qwen3.5-397b-a17b",
+      "total_B": 397,
+      "active_B": 17,
+      "api_provider": {
+        "only": [
+          "parasail"
+        ],
+        "allow_fallbacks": false
+      },
+      "reasoning": {
+        "enabled": true
+      },
+      "max_tokens": 8192,
+      "cross_harness_compatibility": "not_verified"
+    },
+    {
+      "id": "large-r1-siliconflow",
+      "model": "deepseek/deepseek-r1-0528",
+      "total_B": 671,
+      "active_B": 37,
+      "api_provider": {
+        "only": [
+          "siliconflow"
+        ],
+        "allow_fallbacks": false
+      },
+      "reasoning": {
+        "enabled": true
+      },
+      "max_tokens": 16384,
+      "cross_harness_compatibility": "not_verified"
+    }
+  ],
+  "workloads": [
+    {
+      "name": "Filesystem",
+      "manifest": "results/e3-workload-easy-142/filesystem/tasks.json",
+      "count": 71,
+      "derived": true,
+      "dataset_revision": "easy-142-v1"
+    },
+    {
+      "name": "Retail",
+      "manifest": "results/e3-workload-easy-142/retail/tasks.json",
+      "count": 71,
+      "derived": true,
+      "dataset_revision": "easy-142-v1"
+    },
+    {
+      "name": "ScientificComputation",
+      "manifest": "results/e3-three-workloads/runtime-manifests/ScientificComputation.json",
+      "count": 71,
+      "derived": false
+    }
+  ],
+  "conditions": 27,
+  "tasks_per_condition": 71,
+  "full_matrix_requests_if_explicitly_requested": 1917,
+  "budget_policy": "No model API calls or automatic paid compatibility checks/batches; reuse existing data offline. No execution is authorized by this planning file.",
+  "D": "Cumulative LLM API request-attempt duration from request start to full response completion; include failed/retried attempts, exclude backoff, tools and Retail user simulation. Unobserved or incompatible timing boundaries remain unknown.",
+  "S": "Cumulative SDK logical state reads plus writes; MCP Session retains latest state between calls; not physical memory traffic or per-call object-store restore/save.",
+  "evidence_limit": "Existing full control uses native LangGraph/OpenAI Agents SDK/OMP. API-profile screen uses OpenAI Agents SDK only. Neither establishes the requested three-harness cross-product.",
+  "compatibility_to_check": [
+    "Codex binding/routing to the three chosen external API profiles and comparable full-response timing.",
+    "Exact DeepSeek harness implementation mapping and support for each chosen API profile.",
+    "All three harnesses consume per-task Filesystem input directories and continue Retail user conversations in one resident MCP Session."
+  ]
+}

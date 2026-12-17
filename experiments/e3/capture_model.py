@@ -114,13 +114,20 @@ def select_requests(plan: dict, request_ids: list[str]) -> dict:
 
 
 async def capture_all(source: Path, output: Path, model: dict, concurrency: int = 2,
-                      *, request_ids: list[str] | None = None) -> dict:
+                      *, request_ids: list[str] | None = None, heavy_concurrency: int = 1) -> dict:
     """Reuse prepared inputs and actual agent settings; replace only the model and local runtime."""
     if concurrency < 1:
         raise ValueError("Positive concurrency required")
+    if model.get("provider") == "omp":
+        from experiments.e3.omp_capture import check_runtime
+        check_runtime(model)
     plan = prepared(source)
-    reference = json.loads((source / "capture-index.json").read_text())
-    old = {t["id"]: t for t in reference["captures"]}
+    if model.get("provider") in {"codex", "omp"}:
+        old = {t["id"]: {"actual_agent_config": json.loads(Path(t["agent_config"]).read_text()),
+                         "trace": t.get("capture")} for t in plan["tasks"]}
+    else:
+        reference = json.loads((source / "capture-index.json").read_text())
+        old = {t["id"]: t for t in reference["captures"]}
     if len(plan["tasks"]) != 213 or set(old) != {t["id"] for t in plan["tasks"]}:
         raise ValueError("Expected the same 213 independent requests")
     if request_ids is not None:
@@ -128,25 +135,63 @@ async def capture_all(source: Path, output: Path, model: dict, concurrency: int 
     output.mkdir(parents=True, exist_ok=True)
     with (output / "active.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return await _capture(plan, old, source, output, model, concurrency)
+        return await _capture(plan, old, source, output, model, concurrency, heavy_concurrency=heavy_concurrency)
 
 
-async def _capture(plan, old, source, output, model, concurrency):
+async def _capture(plan, old, source, output, model, concurrency, *, heavy_concurrency=1):
+    if not 1 <= heavy_concurrency <= concurrency:
+        raise ValueError("Heavy concurrency must be positive and no greater than total concurrency")
+    capture_run, capture_outcome = run, outcome
+    if model and model.get("provider") == "codex":
+        from experiments.e3.codex_capture import run as capture_run, outcome as capture_outcome
+        if model.get("validate_business"):
+            from experiments.e3.codex_validated_capture import run as capture_run, outcome as capture_outcome
+    elif model and model.get("provider") == "omp":
+        from experiments.e3.omp_capture import run as capture_run, outcome as capture_outcome
+        if model.get("validate_business"):
+            from experiments.e3.codex_validated_capture import run as capture_run, outcome as capture_outcome
     support = source / "local-capture"
-    sandbox = (await command("docker", "image", "inspect", "wabber-independent-datasci:local", "--format", "{{.Id}}")).strip()
+    sandbox = None
+    if any(task["workload"] == "DataSciBench" for task in plan["tasks"]):
+        sandbox = (await command("docker", "image", "inspect", "wabber-independent-datasci:local", "--format", "{{.Id}}")).strip()
+    elif (output / "policy.json").exists():
+        sandbox = json.loads((output / "policy.json").read_text()).get("datasci_image")
     await command("docker", "image", "inspect", TOOLS_IMAGE)
     policy = {"source_plan_sha256": digest(source / "plan.json"), "model": model,
               "tools_image": TOOLS_IMAGE, "datasci_image": sandbox, "concurrency": concurrency,
               "tool_service_sha256": digest(support / "tool_service.py"),
               "attempts_per_task": 1, "requests": plan["requests"],
               "scheduling": "bounded local capture; original arrivals retained as metadata, not replayed in real time"}
+    if model and model.get("provider") == "codex":
+        policy["codex_adapter_sha256"] = digest(ROOT / "experiments/e3/codex_capture.py")
+        policy["codex_api_timing_sha256"] = digest(ROOT / "experiments/e3/codex_api_timing.py")
+        policy["business_validation"] = "not evaluated; native Codex execution and trace capture only"
+        if model.get("validate_business"):
+            policy["business_validation"] = "live original validators after each turn; bounded feedback repair in same session"
+            files = [ROOT / "experiments/e3/codex_validated_capture.py", ROOT / "experiments/e3/travel_eval.py",
+                     *(ROOT / f"benchmarks/{w}/langgraph_agent/graph.py" for w in {t['workload'] for t in plan['tasks']})]
+            policy["validator_sha256"] = {str(p): digest(p) for p in sorted(files)}
+    elif model and model.get("provider") == "omp":
+        from experiments.e3.omp_capture import check_runtime
+        policy["omp_runtime"] = check_runtime(model)
+        policy["omp_adapter_sha256"] = digest(ROOT / "experiments/e3/omp_capture.py")
+        policy["omp_api_timing_sha256"] = digest(ROOT / "experiments/e3/omp_api_timing.py")
+        policy["prompt_adapter_sha256"] = digest(ROOT / "experiments/e3/codex_capture.py")
+        policy["business_validation"] = "not evaluated; native OMP execution and trace capture only"
+        if model.get("validate_business"):
+            policy["business_validation"] = "live original validators after each turn; bounded feedback repair in same session"
+            files = [ROOT / "experiments/e3/codex_validated_capture.py", ROOT / "experiments/e3/travel_eval.py",
+                     *(ROOT / f"benchmarks/{w}/langgraph_agent/graph.py" for w in {t['workload'] for t in plan['tasks']})]
+            policy["validator_sha256"] = {str(p): digest(p) for p in sorted(files)}
+    if heavy_concurrency != 1:
+        policy["heavy_concurrency"] = heavy_concurrency
     policy_path = output / "policy.json"
     if policy_path.exists() and json.loads(policy_path.read_text()) != policy:
         raise ValueError("Capture policy changed; use a new output directory")
     write(policy_path, policy)
     network = "wabber-model-" + digest(policy_path)[:12]
     await command("docker", "network", "create", "--internal", network)
-    slots, heavy = asyncio.Semaphore(concurrency), asyncio.Lock()
+    slots, heavy = asyncio.Semaphore(concurrency), asyncio.Semaphore(heavy_concurrency)
     from benchmarks.TravelPlanner.langgraph_agent import graph as travel
     original_validate = travel.validate
 
@@ -154,7 +199,8 @@ async def _capture(plan, old, source, output, model, concurrency):
         async with heavy:
             return await original_validate(*args)
 
-    travel.validate = validate
+    # Native validation has its own limiter; acquiring heavy here can deadlock held scientific slots.
+    travel.validate = original_validate if model and model.get("validate_business") else validate
     rows = []
 
     def index():
@@ -162,6 +208,15 @@ async def _capture(plan, old, source, output, model, concurrency):
                    "capture_status": dict(Counter(r["capture_status"] for r in rows)),
                    "task_status": dict(Counter(r["task_status"] for r in rows)),
                    "failure_origin": dict(Counter(r["failure_origin"] for r in rows if r.get("failure_origin")))}
+        if model and model.get("validate_business"):
+            summary["business_success"] = dict(Counter(
+                "passed" if r.get("business_success") is True else "failed" if r.get("business_success") is False
+                else "unverified" for r in rows))
+        if model and model.get("provider") in {"codex", "omp"}:
+            measured = [r['llm_api_timing'] for r in rows if r.get('llm_api_timing', {}).get('complete')]
+            summary['llm_timing_coverage'] = {'complete': len(measured), 'unknown': len(rows) - len(measured)}
+            summary['llm_api_total_s'] = (sum(t['llm_api_total_s'] for t in measured)
+                                          if len(measured) == len(plan['tasks']) else None)
         value = {"summary": summary, "requests": plan["requests"], "captures": sorted(rows, key=lambda r: r["id"])}
         write(output / "capture-index.json", value)
         return value
@@ -172,15 +227,17 @@ async def _capture(plan, old, source, output, model, concurrency):
         if receipt.exists():
             row = json.loads(receipt.read_text())
             if row["capture_status"] == "complete":
-                row.update(await asyncio.to_thread(outcome, folder / "trace"))
+                row.update(await asyncio.to_thread(capture_outcome, folder / "trace"))
             rows.append(row)
             index()
             return
-        async with slots:
+        heavy_slot = heavy if entry["workload"] in {"DataSciBench", "ScientificComputation"} else nullcontext()
+        # Native validation has independent limits, so heavy waiters can leave general slots free.
+        outer, inner = (heavy_slot, slots) if model and model.get("validate_business") else (slots, heavy_slot)
+        async with outer:
             if (output / "STOP_AFTER_ACTIVE").exists():
                 return
-            # Scientific solves, DataSci workers and the official Travel evaluator share limited host RAM.
-            async with heavy if entry["workload"] in {"DataSciBench", "ScientificComputation"} else nullcontext():
+            async with inner:
                 if (output / "STOP_AFTER_ACTIVE").exists():
                     return
                 if folder.exists():
@@ -224,7 +281,7 @@ async def _capture(plan, old, source, output, model, concurrency):
                                 "-e", "OMP_NUM_THREADS=1", "-e", "OPENBLAS_NUM_THREADS=1", "-e", "MKL_NUM_THREADS=1"]
                         paths = ["atsuite", "atsuite_sdk", "experiments", "benchmarks/" + workload,
                                  {"TravelPlanner": "results/e3-independent/local-capture/travel-inputs",
-                                  "ScientificComputation": "results/e3-independent/runtime-inputs/scientific",
+                                  "ScientificComputation": str(source / "runtime-inputs/scientific"),
                                   "ClaudeCodeReview": "results/e3-stateful/review"}[workload]]
                         for relative in paths:
                             args.extend(["-v", f"{ROOT / relative}:{ROOT / relative}:ro"])
@@ -234,16 +291,17 @@ async def _capture(plan, old, source, output, model, concurrency):
                         endpoint = "http://" + actual["NetworkSettings"]["Networks"][network]["IPAddress"] + ":8080"
                     await ready(endpoint, process, workload if container else None)
                     config = copy.deepcopy(old[entry["id"]]["actual_agent_config"])
-                    config["model"] = {**model, "seed": config["model"]["seed"]}
+                    if model is not None:
+                        config["model"] = {**model, "seed": config["model"]["seed"]}
                     config["tool"] = {"provider": "local", "family": "session", "target_id": "independent-" + workload,
                                       "endpoint": endpoint, "timeout": 240,
                                       "execution_scope": "Local Docker MCP Session; independent live model capture"}
                     write(folder / "config.json", config)
                     try:
-                        await run(entry["task_id"], config, folder / "trace", manifest=Path(entry["manifest"]), workload=workload)
+                        await capture_run(entry["task_id"], config, folder / "trace", manifest=Path(entry["manifest"]), workload=workload)
                     except Exception as exc:
                         row["execution_error"] = {"type": type(exc).__name__, "message": str(exc)}
-                    row.update(await asyncio.to_thread(outcome, folder / "trace"))
+                    row.update(await asyncio.to_thread(capture_outcome, folder / "trace"))
                     if workload == "DataSciBench":
                         artifacts = list(state.glob("independent-datasci/*/workspace/v*/artifacts"))
                         if artifacts:
@@ -288,11 +346,14 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=ROOT / "benchmarks/DataSciBench/config/langgraph_openrouter_gpt_oss_20b.json")
     parser.add_argument("--selection", type=Path, help="Frozen JSON selection containing request ids")
+    parser.add_argument("--concurrency", type=int, default=2)
+    parser.add_argument("--heavy-concurrency", type=int, default=1)
     args = parser.parse_args()
     load_dotenv(ROOT / ".env")
     selected = json.loads(args.selection.read_text())["ids"] if args.selection else None
     result = asyncio.run(capture_all(args.source.resolve(), args.output.resolve(), json.loads(args.config.read_text())["model"],
-                                    request_ids=selected))
+                                    concurrency=args.concurrency, request_ids=selected,
+                                    heavy_concurrency=args.heavy_concurrency))
     print(json.dumps(result["summary"], ensure_ascii=False))
     if result["summary"]["capture_status"] != {"complete": result["summary"]["expected"]}:
         raise SystemExit("Some recordings need inspection; every attempt is retained")

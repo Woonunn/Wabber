@@ -15,8 +15,9 @@ from atsuite.provider_model.observation import (
     validate_pool,
 )
 from atsuite.routing.exploration import Exploration, model_revision
+from atsuite.routing.payback import attach_payback_evidence
 from atsuite.routing.objective import pareto, validate_weights
-from atsuite.workload.descriptor import compatible, context_key, resource_distance, validate_descriptor
+from atsuite.workload.descriptor import arrival_family, compatible, context_key, resource_distance, validate_descriptor
 from atsuite.workload.profile import number
 
 
@@ -391,7 +392,14 @@ class OnlineRouter:
                 "probabilities": {c["key"]: float(c is selected) for c in candidates},
                 "selection_probability": 1.0 if selected else 0.0,
             }
+            family = None
             if self.exploration and (shadow or self.enable_context_routing):
+                config = self.exploration.config
+                if (config["first_probe_payback"] and config["strategy"] == "contextual"
+                        and self.latency_weight == 0 and config["epsilon"] > 0):
+                    family = arrival_family(descriptor)
+                    if family is not None:
+                        attach_payback_evidence(self, candidates, family, fallback, now, revision)
                 exploration_reserved = sum(
                     d["reserved_cost"]
                     for rid, d in self.active.items()
@@ -433,6 +441,7 @@ class OnlineRouter:
             result = {
                 "exploration": exploration,
                 "model_revision": revision,
+                "arrival_family": family,
                 "request_id": request_id,
                 "task_id": task,
                 "descriptor": copy.deepcopy(descriptor),
@@ -524,6 +533,7 @@ class OnlineRouter:
                 "profile": profile,
                 "pool": copy.deepcopy(decision["pool_snapshot"][selected]),
                 "capacity_transition": self.active.get(request_id, {}).get("capacity_transition", False),
+                "routing_revision": decision["model_revision"],
                 "load_rps": decision["pool_load_rps"][selected],
                 "status": profile["status"],
                 "arrival_ns": trace["arrival_ns"],

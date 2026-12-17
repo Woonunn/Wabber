@@ -76,9 +76,9 @@ class TwoArmTests(unittest.TestCase):
         one, two = price(fields), price({**fields, "session_duration_ms": 600000})
         self.assertEqual(one["request"], two["request"])
         self.assertEqual(one["cpu"], two["cpu"])
-        self.assertAlmostEqual(one["cpu"], 2 * 0.001 * 0.000088)
-        self.assertAlmostEqual(one["memory"], 3 * 300 * 0.15 * 0.000088)
-        self.assertAlmostEqual(one["disk"], 10 * 300 * 0.05 * 0.000088)
+        self.assertAlmostEqual(one["cpu"], 2 * 0.001 * 0.00011)
+        self.assertAlmostEqual(one["memory"], 3 * 300 * 0.15 * 0.00011)
+        self.assertAlmostEqual(one["disk"], 10 * 300 * 0.05 * 0.00011)
         for key in ["memory", "disk"]:
             self.assertAlmostEqual(two[key], 2 * one[key])
         active = price({**fields, "duration_ms": 2})
@@ -111,8 +111,8 @@ class TwoArmTests(unittest.TestCase):
             r.category: r.amount
             for r in price_metrics(context, [ProviderMetric("call", "ali_fc", "native_request", fields=fields)], [])
         }
-        self.assertAlmostEqual(costs["cpu"], 2 * 0.000088)
-        self.assertAlmostEqual(costs["memory"], 3 * 0.15 * 0.000088)
+        self.assertAlmostEqual(costs["cpu"], 2 * 0.00011)
+        self.assertAlmostEqual(costs["memory"], 3 * 0.15 * 0.00011)
         self.assertNotIn("disk", costs)
 
     def test_only_two_arms_and_matched_requests_are_comparable(self):

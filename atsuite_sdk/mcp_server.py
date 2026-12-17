@@ -14,6 +14,8 @@ from contextvars import ContextVar
 from contextlib import asynccontextmanager
 from functools import wraps
 from fastmcp import FastMCP
+from fastmcp.server.middleware import Middleware as FastMCPMiddleware
+from pydantic import ValidationError
 from pathlib import Path
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -28,6 +30,7 @@ _REQUEST_BREAKDOWN: ContextVar[dict | None] = ContextVar(
     "atsuite_mcp_request_breakdown", default=None
 )
 _REQUEST_BREAKDOWN_STATE_KEY = "atsuite_mcp_request_breakdown"
+_TOOL_ENTERED = ContextVar("atsuite_mcp_tool_entered", default=False)
 
 _concurrent_request_threshold_ms = 15
 _completed_requests: list[dict] = []
@@ -348,12 +351,37 @@ class FailedToolResult(ToolResult):
         return result
 
 
+class ToolValidationStateMiddleware(FastMCPMiddleware):
+    """Preserve state evidence when argument validation rejects a call before execution."""
+
+    async def on_call_tool(self, context, call_next):
+        token = _TOOL_ENTERED.set(False)
+        try:
+            return await call_next(context)
+        except ValidationError as exc:
+            if _TOOL_ENTERED.get():
+                raise
+            ctx = _get_active_request_breakdown() or {}
+            return FailedToolResult(content=str(exc), structured_content={"result": None}, meta={"atsuite": {
+                "result_envelope": True, "request_id": str(ctx.get("request_id") or uuid.uuid4().hex),
+                "run_id": str(ctx.get("run_id") or uuid.uuid4().hex), "status": "error",
+                "execution_elapsed_ms": 0.0, "runtime": runtime_metadata(),
+                "logical_state": {"contract": "sdk-tool-snapshot-v1", "complete": True,
+                                  "accesses": [], "observation_s": 0.0, "errors": [],
+                                  "tool_executed": False, "rejection": "input_validation",
+                                  "scope": "Argument validation rejected the call before SDK Tool execution"},
+            }})
+        finally:
+            _TOOL_ENTERED.reset(token)
+
+
 def wrap_tool(tool_obj):
     func = tool_obj.func
     tool_name = getattr(tool_obj, "name", func.__name__)
 
     @wraps(func)
     async def handler(**kwargs):
+        _TOOL_ENTERED.set(True)
         call_args = dict(kwargs)
         ctx = _get_active_request_breakdown()
         if ctx is not None:
@@ -412,6 +440,8 @@ def wrap_tool(tool_obj):
     handler.__signature__ = inspect.Signature(sig_params)
     return handler
 
+
+server.add_middleware(ToolValidationStateMiddleware())
 
 for tool in registry.functions.values():
     if ALLOWED_TOOLS is not None and tool.name not in ALLOWED_TOOLS:

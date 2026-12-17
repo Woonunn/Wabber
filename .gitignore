@@ -12,6 +12,7 @@ wheels/
 url_results/
 .env
 results/
+/traces/
 zyh/
 con_result/
 docs/plans/

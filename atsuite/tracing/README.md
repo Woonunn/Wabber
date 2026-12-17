@@ -1,5 +1,29 @@
 # Harness tracing
 
+## 原生 Codex 固定决策 ATG
+
+`experiments.e3.convert_codex_traces` 将当前 Filesystem/Retail 首轮 Codex 采集导出为
+`atsuite_sdk.workflow.Trace` 和 `atsuite.invoker.run_node` 可直接读取的 ATG。
+它使用最后一份 resumed rollout 的完整历史，并通过真实 `response_id` 关联 API 耗时。
+流式工具释放点将一条 API 请求拆成多个等待段；这些段的总时间严格等于原始 API 时间，
+段数不是模型请求数。工具保留原 SDK 的串行执行关系，顾客模拟用单独边等待，排除在候选模型 D 外。
+
+导出文件包括 `trace.atg.json`、`replay.json`、`llm-requests.jsonl`、初始数据和原始校验收据。
+ATG edge 的 `params.input.__atsuite_json_args__` 是显式 JSON 参数编码；执行器原样保留字符串 ID、
+嵌套值和文件内容，旧 Trace 的自动类型转换行为保持兼容。工作目录占位符只替换路径参数：
+
+```bash
+uv run python -m experiments.e3.convert_codex_traces \
+  --source traces/codex/qwen3.5-27b/easy-142/2026-11-08/captures/filesystem-easy-012/trace.atg.json \
+  --output /tmp/bound.atg.json --bind-workspace /remote/session/workspace
+```
+
+绑定后的 ATG 使用现有 Runtime 执行器，不冒充 LangGraph 的 `ReplayModel` 对话格式。
+云端仍需部署对应真实工具并初始化独立会话。MCP 持续保留状态；FaaS 按原 SDK 恢复并提交状态。
+格式转换不执行模型请求、不修复原失败，也不把本地工具耗时当作云端实测。
+
+## Harness 适配器
+
 `TracingAdapter` 只负责将 Harness 的真实调用和因果关系送入每请求一个的 `TraceCollector`。
 三个入口共享 `TracingAdapter` 抽象类与 `TraceCollector`：`LangGraphTracingAdapter`、
 复用它的 `LangChainTracingAdapter`（LangChain v1 `create_agent`），以及 `OpenAIAgentsTracingAdapter`。

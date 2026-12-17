@@ -6,6 +6,7 @@ import math
 import random
 
 from atsuite.provider_model.model import _compatible
+from atsuite.routing.payback import filter_first_probes
 from atsuite.workload.descriptor import compatible, family_key, resource_distance
 from atsuite.workload.profile import number
 
@@ -23,6 +24,7 @@ class Exploration:
             "window_s",
             "epoch_ns",
             "optimism",
+            "first_probe_payback",
         }
         if not isinstance(config, dict) or set(config) - allowed:
             raise ValueError("Unknown exploration configuration")
@@ -34,6 +36,7 @@ class Exploration:
             "window_s": 3600,
             "epoch_ns": 0,
             "optimism": 0.5,
+            "first_probe_payback": True,
             **config,
         }
         c = self.config
@@ -41,6 +44,7 @@ class Exploration:
             c["strategy"] not in {"contextual", "random"}
             or any(not number(c.get(k)) for k in ("epsilon", "window_s", "epoch_ns", "optimism"))
             or ("budget" in c and not number(c["budget"]))
+            or type(c["first_probe_payback"]) is not bool
             or c["epsilon"] > 1
             or c["optimism"] > 1
             or c["window_s"] == 0
@@ -148,10 +152,11 @@ class Exploration:
             pending = {c["key"]: c["evidence"].get("pending_feedback", 0) for c in candidates}
             unprobed = [o for o in result if pending[o["key"]] == 0]
             if unprobed:
-                return unprobed
-            for opportunity in result:
-                opportunity["weight"] /= math.sqrt(1 + pending[opportunity["key"]])
-        return result
+                result = unprobed
+            else:
+                for opportunity in result:
+                    opportunity["weight"] /= math.sqrt(1 + pending[opportunity["key"]])
+        return filter_first_probes(result, candidates, incumbent)
 
     def choose(
         self,

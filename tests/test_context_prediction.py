@@ -60,6 +60,18 @@ def add(model, rid, context, *, seconds=1, state=100, idle=2, available=100):
 
 
 class ContextPredictionTests(unittest.TestCase):
+    def test_extensionless_files_keep_their_bytes_without_an_empty_file_type(self):
+        files = [{"name": "LICENSE", "bytes": 10}, {"name": ".DS_Store", "bytes": 8},
+                 {"name": "nested/code.py", "bytes": 3}]
+        context = raw_describe(files=files)
+        self.assertEqual(context["files"], files)
+        self.assertEqual(context["file_count"], 3)
+        self.assertEqual(context["input_bytes"], 21)
+        self.assertEqual(context["file_types"], [".py"])
+        self.assertEqual(raw_describe(files=files[:2])["file_types"], [])
+        with self.assertRaisesRegex(ValueError, "Invalid descriptor names"):
+            raw_describe(tools=[""])
+
     def context(self, **kwargs):
         return describe(
             prompt="Read the header only; do not train", tools=["python"], **kwargs
